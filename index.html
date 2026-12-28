@@ -76,8 +76,8 @@ section.v{padding-bottom:56px}
 <div id="g-on" hidden><p id="g-st" role="status"></p><div class="row" style="margin-top:12px"><button class="b p" id="g-inv">Einladungslink kopieren</button><button class="b" id="g-now">Jetzt abgleichen</button><button class="b" id="g-off">Dieses Gerät trennen</button></div><p class="soft" style="margin-top:10px">Wer den Einladungslink hat, kann den Bestand lesen und ändern. Schickt ihn nur direkt aneinander.</p></div>
 <form id="g-form" class="f"><p>Der gemeinsame Bestand liegt in einem privaten GitHub-Repository. Nur eine Person braucht dort ein Konto.</p>
 <label class="f">Einladungslink einfügen<input id="g-link" autocomplete="off" placeholder="Link von deinem Partner oder deiner Partnerin"></label>
-<details><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--act)">Selbst einrichten</summary><div class="g2"><label class="f">GitHub-Benutzername<input id="g-user" autocomplete="off" autocapitalize="none"></label><label class="f">Privates Repository<input id="g-repo" value="notfallapotheke-daten" autocomplete="off" autocapitalize="none"></label><label class="f">Zugangsschlüssel (Token)<input id="g-tok" type="password" autocomplete="off"></label></div></details>
-<div><button class="b p" id="g-ok">Verbinden</button></div></form></div>
+<label class="f">Oder Zugangsschlüssel (Token) einfügen<input id="g-tok" type="password" autocomplete="off"></label><p class="soft">Benutzername und privates Repository findet die App über den Schlüssel selbst.</p><p id="g-err" class="tip" role="alert" hidden></p>
+<div><button class="b p" id="g-ok">Verbinden</button></div></form><p class="soft">Version 3</p></div>
 <div class="foot"><h3>Inventur und Sicherung</h3>
 <p id="invt"></p>
 <div class="row"><button class="b" id="inv">Inventur starten</button><button class="b" id="csv">Tabelle (CSV)</button><button class="b" id="bak">Sicherung speichern</button><button class="b" id="imp">Sicherung einlesen</button><input type="file" id="impf" accept=".json,application/json" hidden></div>
@@ -278,9 +278,18 @@ async function ghStart(c){
  if(e0){ghE=e0;syncing=false;await sync()}else{ghAt=Date.now();ghE=null;note('');
   if(s.empty()&&had){const r=await Promise.all(COL.flatMap(k=>Object.entries(mine[k]||{}).filter(x=>x[1]).map(([id,d])=>save(k,id,d))));if(r.every(Boolean))toast('Eure bisherigen Einträge sind jetzt im gemeinsamen Bestand.')}}
  ghState()}
-async function ghJoin(c){$('g-ok').disabled=true;try{await ghStart(c);if(!ls(GK,c))toast('Der Zugang konnte in diesem Browser nicht gespeichert werden.');$('g-tok').value=$('g-link').value='';if(!gh.empty())toast('Verbunden. Ihr seht jetzt beide denselben Bestand.')}catch(e){toast(ghMsg(e))}$('g-ok').disabled=false;ghState()}
-$('g-form').onsubmit=e=>{e.preventDefault();const l=$('g-link').value.trim(),c=l?rdLink(l):{u:$('g-user').value.trim(),r:$('g-repo').value.trim(),t:$('g-tok').value.trim()};
- okCfg(c)?ghJoin(c):toast(l?'Das ist kein vollständiger Einladungslink.':'Bitte Benutzername, Repository und Schlüssel vollständig eintragen.')};
+async function ghJoin(c){$('g-ok').disabled=true;try{await ghStart(c);if(!ls(GK,c))toast('Der Zugang konnte in diesem Browser nicht gespeichert werden.');$('g-tok').value=$('g-link').value='';if(!gh.empty())toast('Verbunden. Ihr seht jetzt beide denselben Bestand.')}catch(e){toast(ghMsg(e));gErr(ghMsg(e)+(e?.s?` (Code ${e.s}, ${c.u}/${c.r})`:''))}$('g-ok').disabled=false;ghState()}
+const gErr=t=>{$('g-err').hidden=!t;$('g-err').textContent=t||''};
+async function findRepo(t){
+ const get=async p=>{const x=await fetch('https://api.github.com'+p,{cache:'no-store',headers:{Authorization:'Bearer '+t,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});if(!x.ok)throw new GhErr(x.status);return x.json()};
+ const u=(await get('/user')).login,L=await get('/user/repos?per_page=100'),P=L.filter(x=>x.private),hit=P.find(x=>/notfallapotheke/i.test(x.name)&&/daten/i.test(x.name))||(P.length===1?P[0]:null);
+ if(hit)return{u:hit.owner.login,r:hit.name,t};
+ const open=L.find(x=>/notfallapotheke.*daten/i.test(x.name)&&!x.private);
+ return{msg:`Der Schlüssel gehört zum GitHub-Konto „${u}“. `+(open?`„${open.name}“ ist dort öffentlich. Stellt es bei GitHub zuerst auf Private.`:P.length?`Er sieht mehrere private Repositorys (${P.map(x=>x.name).join(', ')}), aber keines mit „notfallapotheke“ und „daten“ im Namen.`:'Er sieht darin kein privates Repository. Wählt beim Schlüssel unter „Repository access“ das private Repository aus. Falls es zu einem anderen GitHub-Konto gehört, erzeugt den Schlüssel dort.')}}
+$('g-form').onsubmit=async e=>{e.preventDefault();gErr('');const l=$('g-link').value.trim(),t=$('g-tok').value.replace(/\s/g,'');
+ if(l){const c=rdLink(l);return c?ghJoin(c):gErr('Das ist kein vollständiger Einladungslink.')}
+ if(!/^[\w-]{20,300}$/.test(t))return gErr('Das ist kein vollständiger Schlüssel. Er beginnt mit github_pat_.');
+ $('g-ok').disabled=true;try{const c=await findRepo(t);if(c.msg)gErr(c.msg);else if(!okCfg(c))gErr('Unerwartete Antwort von GitHub.');else await ghJoin(c)}catch(x){gErr(ghMsg(x)+(x?.s?` (Code ${x.s})`:''))}$('g-ok').disabled=false};
 $('g-inv').onclick=async()=>{try{await navigator.clipboard.writeText(mkLink(gh.cfg));toast('Einladungslink kopiert.')}catch{toast('Kopieren wurde vom Browser abgelehnt.')}};
 $('g-now').onclick=sync;$('g-off').onclick=()=>{ls(GK,null);ls(GC,null);location.reload()};
 setInterval(()=>document.hidden||sync(),20000);document.addEventListener('visibilitychange',()=>document.hidden||sync());addEventListener('online',sync);
