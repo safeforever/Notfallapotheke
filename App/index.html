@@ -57,8 +57,10 @@ nav{display:flex;gap:2px;margin-top:16px;overflow-x:auto;scrollbar-width:none}na
 <div class="hd"><h2>Alle Bereiche</h2></div><div id="areas"></div>
 <div class="hd"><h2>Sichern und erinnern</h2><p>Bei Stromausfall kann das Internet fehlen. Druckt die Notfallkarte aus und legt sie ins Notgepäck.</p></div>
 <div class="row"><button class="b p" id="karte">Notfallkarte speichern</button><button class="b" id="ics">Prüftermine in den Kalender</button><button class="b" id="bak">Sicherung speichern</button><button class="b" id="imp">Sicherung einlesen</button><input type="file" id="impf" accept=".json,application/json" hidden></div>
-<div id="ghbox" hidden><div class="hd"><h2>Gemeinsam nutzen</h2><p id="ghs"></p></div><form id="ghf" class="g2" autocomplete="off"><label class="f">Privates Daten-Repository<input id="gh-repo" placeholder="konto/repository"></label><label class="f">Zugangsschlüssel (Token)<input id="gh-tok" type="password" autocomplete="off"></label><div class="row"><button class="b p">Verbinden</button><button class="b" type="button" id="gh-off">Trennen</button></div></form>
-<p class="soft sm" style="margin-top:12px">Das Repository muss privat sein. Der Schlüssel braucht nur für dieses eine Repository das Recht „Contents: Read and write“. Er bleibt auf diesem Gerät. Ihr könnt dasselbe Repository wie für die Notfallapotheke verwenden, die App legt dort eine eigene Datei an.</p></div>
+<div id="ghbox" hidden><div class="hd"><h2>Gemeinsam nutzen</h2><p id="ghs"></p></div><div id="ghe"><button class="b p" id="gh-na" hidden>Verbindung der Notfallapotheke übernehmen</button><form id="ghl" autocomplete="off" style="margin-top:14px;display:grid;gap:10px;max-width:560px"><label class="f">Einladungslink aus der Notfallapotheke<input id="gh-link" type="password" autocomplete="off"></label><p class="soft sm">Den Link kopiert ihr in der verbundenen Notfallapotheke ganz unten unter „Gemeinsam nutzen“.</p><div><button class="b p">Mit Link verbinden</button></div></form></div>
+<button class="b" id="gh-off" hidden>Dieses Gerät trennen</button>
+<details id="ghd" style="margin-top:18px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;text-decoration:underline">Stattdessen mit Schlüssel verbinden</summary><form id="ghf" class="g2" autocomplete="off"><label class="f">Privates Daten-Repository<input id="gh-repo" placeholder="konto/repository"></label><label class="f">Zugangsschlüssel (Token)<input id="gh-tok" type="password" autocomplete="off"></label><div class="row"><button class="b p">Verbinden</button></div></form>
+<p class="soft sm" style="margin-top:12px">Das Repository muss privat sein. Der Schlüssel braucht nur für dieses eine Repository das Recht „Contents: Read and write“. Er bleibt auf diesem Gerät. Ihr könnt dasselbe Repository wie für die Notfallapotheke verwenden, die App legt dort eine eigene Datei an.</p></details><p class="soft sm">Version 2</p></div>
 <p class="soft sm" style="margin-top:34px">Grundlagen: Checkliste und Einkaufsliste aus dem Kurs „Krisenresilienz (Basiskurs)“ der ALP Dillingen, <a href="https://www.bbk.bund.de/vorsorge">BBK-Ratgeber „Vorsorgen für Krisen und Katastrophen“</a>, <a href="https://www.ernaehrungsvorsorge.de">Vorratstabellen der BLE</a>. Keine amtliche App. Im Ernstfall gelten die Anweisungen der Behörden.</p>
 </div></section>
 
@@ -201,12 +203,19 @@ async function sync(){
   if(!ok)throw Error('Gerade speichern beide Geräte. Neuer Versuch folgt.');note('')}
  catch(e){dirty=true;note(e instanceof TypeError?'Keine Verbindung. Alles bleibt auf diesem Gerät und wird später abgeglichen.':e.message)}
  finally{run=false;ghs(ok);if(want){want=false;soon()}}return ok}
-function ghs(ok){$('ghs').textContent=!G?'Noch nur auf diesem Gerät. Mit einem privaten GitHub-Repository sehen alle denselben Stand, ohne Claude-Konto.':ok?`Verbunden mit ${G.repo}. Änderungen anderer erscheinen nach spätestens 20 Sekunden.`:`${G.repo}: noch nicht abgeglichen.`;$('gh-off').hidden=!G}
-$('ghf').onsubmit=async e=>{e.preventDefault();const repo=$('gh-repo').value.trim().replace(/^https:\/\/github\.com\/|\.git$|\/$/g,''),tok=$('gh-tok').value.trim()||(G?.repo===repo?G.tok:'');if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!tok)return toast('Bitte Repository (konto/name) und Schlüssel eintragen.');
+function ghs(ok){$('ghs').textContent=!G?'Noch nur auf diesem Gerät. Mit einem privaten GitHub-Repository sehen alle denselben Stand, ohne Claude-Konto.':ok?`Verbunden mit ${G.repo}. Änderungen anderer erscheinen nach spätestens 20 Sekunden.`:`${G.repo}: noch nicht abgeglichen.`;$('gh-off').hidden=!G;$('ghe').hidden=$('ghd').hidden=!!G;$('gh-na').hidden=!naCfg()}
+// Zugang der Notfallapotheke: liegt im selben Browser oder steckt im Einladungslink
+const okC=c=>c&&/^[A-Za-z0-9-]{1,39}$/.test(c.u)&&/^[\w.-]{1,100}$/.test(c.r)&&/^[\w-]{20,300}$/.test(c.t)?c:null;
+function naCfg(){try{return okC(JSON.parse(localStorage.getItem('notfallapotheke-v1-gh')||'null'))}catch{return null}}
+const rdLink=t=>{try{return okC(JSON.parse(unb(/#zugang=([\w-]+)/.exec(t)[1].replace(/-/g,'+').replace(/_/g,'/'))))}catch{return null}};
+async function join(repo,tok){
  const old=G;G={repo,tok};
- try{const r=await fetch('https://api.github.com/repos/'+repo,{cache:'no-store',headers:{Authorization:'Bearer '+tok}});if(!r.ok)throw Error(r.status===401?'Der Schlüssel ist ungültig.':'Repository nicht gefunden. Hat der Schlüssel Zugriff darauf?');if(!(await r.json()).private)throw Error('Dieses Repository ist öffentlich. Eure Daten gehören in ein privates.')}
+ try{const r=await fetch('https://api.github.com/repos/'+repo,{cache:'no-store',headers:{Authorization:'Bearer '+tok}});if(!r.ok)throw Error(r.status===401?'Der Schlüssel ist ungültig oder abgelaufen.':'Repository nicht gefunden. Hat der Schlüssel Zugriff darauf?');if(!(await r.json()).private)throw Error('Dieses Repository ist öffentlich. Eure Daten gehören in ein privates.')}
  catch(x){G=old;return toast(x instanceof TypeError?'Keine Verbindung zu GitHub.':x.message)}
- try{localStorage.setItem(LS+'-gh',JSON.stringify(G))}catch{}$('gh-tok').value='';mode='github';etag='';dirty=true;if(await sync())toast('Verbunden.')};
+ try{localStorage.setItem(LS+'-gh',JSON.stringify(G))}catch{}$('gh-tok').value=$('gh-link').value='';mode='github';etag='';dirty=true;if(await sync())toast('Verbunden. Ihr seht jetzt denselben Stand.')}
+$('ghf').onsubmit=e=>{e.preventDefault();const repo=$('gh-repo').value.trim().replace(/^https:\/\/github\.com\/|\.git$|\/$/g,''),tok=$('gh-tok').value.trim();if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!tok)return toast('Bitte Repository (konto/name) und Schlüssel eintragen.');join(repo,tok)};
+$('ghl').onsubmit=e=>{e.preventDefault();const c=rdLink($('gh-link').value.trim());c?join(c.u+'/'+c.r,c.t):toast('Das ist kein vollständiger Einladungslink der Notfallapotheke.')};
+$('gh-na').onclick=()=>{const c=naCfg();if(c)join(c.u+'/'+c.r,c.t)};
 $('gh-off').onclick=()=>{G=null;mode='local';clearTimeout(pt);try{localStorage.removeItem(LS+'-gh')}catch{}$('gh-repo').value='';note('');ghs();toast('Getrennt. Der Stand bleibt auf diesem Gerät.')};
 async function start(){
  if(!inClaude){goLocal();$('ghbox').hidden=false;if(G){mode='github';$('gh-repo').value=G.repo}ghs();sync();setInterval(()=>document.hidden||sync(),20000);addEventListener('online',sync);
